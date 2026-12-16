@@ -31,8 +31,12 @@ import secrets
 import time
 from urllib.parse import urlencode
 
-from app.models import Series
 from app.plugins import Action, FieldDef, OpenUrl, Plugin, SettingDef
+
+try:
+    from app.plugins.sdk import Series
+except ImportError:  # MangaVibe before Plugin API 22, which had no SDK
+    from app.models import Series
 
 try:
     from app.plugins import Choice

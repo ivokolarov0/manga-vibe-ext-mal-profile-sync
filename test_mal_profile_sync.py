@@ -169,6 +169,7 @@ def test_dropped_by_hand_is_sent_over_completed(client, mal):
     assert choice(client.get(f"/api/series/{mal.ids['b']}").json())["value"] == "dropped"
     # already dropped there: nothing sent again
     client.patch(f"/api/series/{mal.ids['b']}", json={"reading_status": "reading"})
+    idle()  # its sync to MAL done, so it isn't counted below
     mal.list[111] = "dropped"
     mal.patches.clear()
     client.patch(f"/api/series/{mal.ids['b']}", json={"reading_status": "dropped"})

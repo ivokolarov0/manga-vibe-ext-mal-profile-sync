@@ -312,7 +312,7 @@ class MalProfileSync(Plugin):
         if remote is None:
             entry = mal.get(f"/manga/{series.mal_id}", fields="my_list_status")
             remote = (entry.get("my_list_status") or {}).get("status")
-        if remote == wanted or remote == "completed":
+        if remote in (wanted, "completed"):
             ctx.set_field(series, "mal_status", remote)
             return False
         mal.patch(f"/manga/{series.mal_id}/my_list_status", status=wanted)

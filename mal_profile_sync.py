@@ -30,14 +30,16 @@ The dropdown needs MangaVibe 1.2 or newer; on older versions the rest still work
 
 import secrets
 import time
+from collections.abc import Iterator
+from typing import Any
 from urllib.parse import urlencode
 
-from app.plugins import Action, FieldDef, OpenUrl, Plugin, SettingDef
+from app.plugins import Action, Context, FieldDef, OpenUrl, Plugin, SettingDef
 
 try:
-    from app.plugins.sdk import Series
+    from app.plugins.sdk import Book, Series
 except ImportError:  # MangaVibe before Plugin API 22, which had no SDK
-    from app.models import Series
+    from app.models import Book, Series
 
 try:
     from app.plugins import Choice
@@ -60,7 +62,7 @@ STATUS_OPTIONS = [
 STATUS_LABELS = dict(STATUS_OPTIONS)
 
 
-def _sync_mode_setting():
+def _sync_mode_setting() -> SettingDef | None:
     """The Sync dropdown in Settings, or None on MangaVibe before 1.2 (no dropdown settings: Automatic)."""
     try:
         return SettingDef(
@@ -115,7 +117,7 @@ class MalProfileSync(Plugin):
     actions = [Action("sync", "Sync with MyAnimeList")]
 
     # ------------------------------------------------------------------ Settings page
-    def status(self, ctx):
+    def status(self, ctx: Context, /) -> str:
         s = ctx.settings
         callback = ctx.web_url("callback")
         if not s.get("client_id"):
@@ -127,7 +129,7 @@ class MalProfileSync(Plugin):
             text += f" · {s['last_sync']}"
         return text
 
-    def run_global_action(self, ctx, key):
+    def run_global_action(self, ctx: Context, key: str, /) -> str | OpenUrl:
         if key == "connect":
             return self._start_login(ctx)
         if key == "disconnect":
@@ -146,7 +148,7 @@ class MalProfileSync(Plugin):
             return "Sync started. It runs in the background; the result shows here when done."
         return "Unknown action"
 
-    def run_action(self, ctx, key, series):
+    def run_action(self, ctx: Context, key: str, series: Series, /) -> str:
         if not series.mal_id:
             return "This series has no MyAnimeList id. Match it (via AniList) first."
         try:
@@ -158,7 +160,7 @@ class MalProfileSync(Plugin):
             return str(e)
 
     # ------------------------------------------------------------------ series page dropdown
-    def get_choice(self, ctx, key, series):
+    def get_choice(self, ctx: Context, key: str, series: Series, /) -> str | bool | None:
         if not series.mal_id:
             return False  # nothing to point at on MyAnimeList
         value = ctx.get_field(series, "mal_status")
@@ -167,7 +169,7 @@ class MalProfileSync(Plugin):
         value = str(value).strip().lower().replace(" ", "_")  # version 1.0 saved e.g. "Plan To Read"
         return value if value in STATUS_LABELS else None
 
-    def set_choice(self, ctx, key, series, value):
+    def set_choice(self, ctx: Context, key: str, series: Series, value: str, /) -> str:
         if not series.mal_id:
             return "This series has no MyAnimeList id. Match it (via AniList) first."
         try:
@@ -193,7 +195,7 @@ class MalProfileSync(Plugin):
         return f"{STATUS_LABELS[value]} on MyAnimeList and here"
 
     # ------------------------------------------------------------------ login (OAuth2 + PKCE)
-    def _start_login(self, ctx):
+    def _start_login(self, ctx: Context) -> str | OpenUrl:
         s = ctx.settings
         if not s.get("client_id"):
             return "Enter your MyAnimeList Client ID first."
@@ -214,7 +216,7 @@ class MalProfileSync(Plugin):
         )
         return OpenUrl(f"{AUTH_URL}?{q}", "Opening MyAnimeList…")
 
-    def handle_web(self, ctx, path, params):
+    def handle_web(self, ctx: Context, path: str, params: dict[str, str], /) -> str | None:
         if path != "callback":
             return None
         s = ctx.settings
@@ -240,7 +242,7 @@ class MalProfileSync(Plugin):
         self._save(ctx, user=user.get("name"))
         return f"Connected to MyAnimeList as {user.get('name')}. You can close this page."
 
-    def _token_request(self, ctx, form):
+    def _token_request(self, ctx: Context, form: dict) -> dict:
         s = ctx.settings
         form = {**form, "client_id": s.get("client_id", "")}
         if s.get("client_secret"):
@@ -252,7 +254,7 @@ class MalProfileSync(Plugin):
             "expires_at": time.time() + int(r.get("expires_in", 3600)),
         }
 
-    def _client(self, ctx):
+    def _client(self, ctx: Context) -> "Mal":
         s = ctx.settings
         if not s.get("client_id") or not s.get("refresh_token"):
             raise NotConnected("MyAnimeList is not connected. Go to Settings -> Plugins.")
@@ -265,11 +267,11 @@ class MalProfileSync(Plugin):
         return Mal(ctx, s["access_token"])
 
     @staticmethod
-    def _save(ctx, **values):
+    def _save(ctx: Context, **values: Any) -> None:
         ctx.save_settings({**ctx.settings, **values})
 
     @staticmethod
-    def _flag(ctx, name, series, on):
+    def _flag(ctx: Context, name: str, series: Series, on: bool) -> bool:
         """A list of series ids kept in the settings: "pulled_reading" (set to Reading from MAL)
         and "removed" (taken off the MAL list with the dropdown). Returns if it was there."""
         s = ctx.settings
@@ -283,10 +285,10 @@ class MalProfileSync(Plugin):
 
     # ------------------------------------------------------------------ reading events
     @staticmethod
-    def _automatic(ctx):
+    def _automatic(ctx: Context) -> bool:
         return (ctx.settings.get("sync_mode") or "auto") == "auto"
 
-    def on_series_status_changed(self, ctx, series, old, new):
+    def on_series_status_changed(self, ctx: Context, series: Series, old: str, new: str, /) -> None:
         if not series.mal_id or not self._automatic(ctx) or new not in (*PUSHED, "dropped", "unread"):
             return
         try:
@@ -302,7 +304,7 @@ class MalProfileSync(Plugin):
             return
         self._push(ctx, mal, series, self._wanted(series, new), remote=None)
 
-    def _send_dropped(self, ctx, mal, series):
+    def _send_dropped(self, ctx: Context, mal: "Mal", series: Series) -> None:
         entry = mal.get(f"/manga/{series.mal_id}", fields="my_list_status")
         if (entry.get("my_list_status") or {}).get("status") != "dropped":
             mal.patch(f"/manga/{series.mal_id}/my_list_status", status="dropped")
@@ -310,7 +312,7 @@ class MalProfileSync(Plugin):
         ctx.set_field(series, "mal_status", "dropped")
         self._flag(ctx, "pulled_reading", series, False)
 
-    def _remove(self, ctx, mal, series):
+    def _remove(self, ctx: Context, mal: "Mal", series: Series) -> None:
         try:
             mal.delete(f"/manga/{series.mal_id}/my_list_status")
         except ctx.http.ProviderError as e:
@@ -320,7 +322,7 @@ class MalProfileSync(Plugin):
         self._flag(ctx, "pulled_reading", series, False)
         ctx.log.info("MyAnimeList: %s removed (reset here)", series.folder_name)
 
-    def on_book_completed(self, ctx, book, series):
+    def on_book_completed(self, ctx: Context, book: Book, series: Series, /) -> None:
         # A series this plugin set to "Reading" (from MAL) keeps that by hand, so finishing it
         # doesn't change its status by itself: hand it back to progress, then push the result.
         if self._flag(ctx, "pulled_reading", series, False):
@@ -330,7 +332,7 @@ class MalProfileSync(Plugin):
                 self.on_series_status_changed(ctx, series, "reading", new)
 
     @staticmethod
-    def _wanted(series, app_status):
+    def _wanted(series: Series, app_status: str) -> str:
         """What MAL should say for the app's status: Completed only when the story has ended,
         or when the owner picked Completed by hand."""
         if app_status == "completed" and (
@@ -339,7 +341,7 @@ class MalProfileSync(Plugin):
             return "completed"
         return "reading"
 
-    def _push(self, ctx, mal, series, wanted, remote):
+    def _push(self, ctx: Context, mal: "Mal", series: Series, wanted: str, remote: str | None) -> bool:
         """Send `wanted` unless MAL already has it, or has Completed (never downgrade)."""
         if remote is None:
             entry = mal.get(f"/manga/{series.mal_id}", fields="my_list_status")
@@ -353,7 +355,7 @@ class MalProfileSync(Plugin):
         return True
 
     # ------------------------------------------------------------------ sync
-    def _reconcile(self, ctx, mal, series, remote):
+    def _reconcile(self, ctx: Context, mal: "Mal", series: Series, remote: str | None) -> str:
         """Bring one series in line. Returns a short message."""
         here = ctx.reading_status(series)
         if remote is None and series.id in ctx.settings.get("removed", []):
@@ -386,7 +388,7 @@ class MalProfileSync(Plugin):
         ctx.set_field(series, "mal_status", remote or "")  # "" = not on the list
         return "Nothing to change"
 
-    def _sync_all(self, ctx):
+    def _sync_all(self, ctx: Context) -> None:
         try:
             mal = self._client(ctx)
             remote = {}
@@ -411,19 +413,19 @@ class MalProfileSync(Plugin):
 class Mal:
     """Tiny MyAnimeList API v2 client."""
 
-    def __init__(self, ctx, token):
+    def __init__(self, ctx: Context, token: str) -> None:
         self.http, self.headers = ctx.http, {"Authorization": f"Bearer {token}"}
 
-    def get(self, path, retries=4, **params):
+    def get(self, path: str, retries: int = 4, **params: Any) -> dict:
         return self.http.request("GET", API + path, retries=retries, params=params, headers=self.headers).json()
 
-    def patch(self, path, retries=4, **form):
+    def patch(self, path: str, retries: int = 4, **form: Any) -> dict:
         return self.http.request("PATCH", API + path, retries=retries, data=form, headers=self.headers).json()
 
-    def delete(self, path, retries=1):
+    def delete(self, path: str, retries: int = 1) -> None:
         self.http.request("DELETE", API + path, retries=retries, headers=self.headers)
 
-    def pages(self, path, **params):
+    def pages(self, path: str, **params: Any) -> Iterator[dict]:
         page = self.get(path, **params)
         while True:
             yield from page.get("data", [])

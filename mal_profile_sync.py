@@ -27,6 +27,7 @@ A series that is Completed on MyAnimeList is never set back to Reading by itself
 On hold and Plan to read are never changed by themselves, only with the dropdown.
 The dropdown needs MangaVibe 1.2 or newer; on older versions the rest still works.
 """
+
 import secrets
 import time
 from urllib.parse import urlencode
@@ -48,18 +49,28 @@ TOKEN_URL = "https://myanimelist.net/v1/oauth2/token"
 API = "https://api.myanimelist.net/v2"
 PUSHED = ("reading", "completed")  # sent by themselves, plus "dropped" set by hand (the dropdown sends any)
 # MyAnimeList's statuses; MangaVibe uses the same names. "" = not on your list.
-STATUS_OPTIONS = [("reading", "Reading"), ("completed", "Completed"), ("on_hold", "On hold"),
-                  ("dropped", "Dropped"), ("plan_to_read", "Plan to read"), ("", "Not on my list")]
+STATUS_OPTIONS = [
+    ("reading", "Reading"),
+    ("completed", "Completed"),
+    ("on_hold", "On hold"),
+    ("dropped", "Dropped"),
+    ("plan_to_read", "Plan to read"),
+    ("", "Not on my list"),
+]
 STATUS_LABELS = dict(STATUS_OPTIONS)
 
 
 def _sync_mode_setting():
     """The Sync dropdown in Settings, or None on MangaVibe before 1.2 (no dropdown settings: Automatic)."""
     try:
-        return SettingDef("sync_mode", "Sync", options=[("auto", "Automatic"), ("manual", "Manual")],
-                          default="auto",
-                          help="Automatic: starting, finishing or resetting a series here changes it on "
-                               "MyAnimeList. Manual: only the dropdown on the series page and the sync buttons do")
+        return SettingDef(
+            "sync_mode",
+            "Sync",
+            options=[("auto", "Automatic"), ("manual", "Manual")],
+            default="auto",
+            help="Automatic: starting, finishing or resetting a series here changes it on "
+            "MyAnimeList. Manual: only the dropdown on the series page and the sync buttons do",
+        )
     except TypeError:
         return None
 
@@ -87,15 +98,20 @@ class MalProfileSync(Plugin):
     fields = [FieldDef("mal_status", "MyAnimeList")]  # last known status there; the dropdown shows it
     choices = [Choice("mal_status", "MyAnimeList", options=STATUS_OPTIONS)] if Choice else []
     settings_fields = [
-        SettingDef("client_id", "Client ID", secret=True,
-                   help="From myanimelist.net/apiconfig (App type: other)"),
-        SettingDef("client_secret", "Client secret", secret=True,
-                   help="Only if your MAL app type is 'web'; leave empty for 'other'"),
+        SettingDef("client_id", "Client ID", secret=True, help="From myanimelist.net/apiconfig (App type: other)"),
+        SettingDef(
+            "client_secret",
+            "Client secret",
+            secret=True,
+            help="Only if your MAL app type is 'web'; leave empty for 'other'",
+        ),
         *filter(None, [_sync_mode_setting()]),
     ]
-    global_actions = [Action("connect", "Connect MyAnimeList"),
-                      Action("sync", "Sync all"),
-                      Action("disconnect", "Disconnect", confirm="Forget the MyAnimeList login?")]
+    global_actions = [
+        Action("connect", "Connect MyAnimeList"),
+        Action("sync", "Sync all"),
+        Action("disconnect", "Disconnect", confirm="Forget the MyAnimeList login?"),
+    ]
     actions = [Action("sync", "Sync with MyAnimeList")]
 
     # ------------------------------------------------------------------ Settings page
@@ -186,9 +202,16 @@ class MalProfileSync(Plugin):
         redirect = ctx.web_url("callback")
         s["login"] = {"state": state, "verifier": verifier, "redirect": redirect, "at": time.time()}
         ctx.save_settings(s)
-        q = urlencode({"response_type": "code", "client_id": s["client_id"], "state": state,
-                       "code_challenge": verifier, "code_challenge_method": "plain",
-                       "redirect_uri": redirect})
+        q = urlencode(
+            {
+                "response_type": "code",
+                "client_id": s["client_id"],
+                "state": state,
+                "code_challenge": verifier,
+                "code_challenge_method": "plain",
+                "redirect_uri": redirect,
+            }
+        )
         return OpenUrl(f"{AUTH_URL}?{q}", "Opening MyAnimeList…")
 
     def handle_web(self, ctx, path, params):
@@ -200,9 +223,15 @@ class MalProfileSync(Plugin):
             return f"MyAnimeList said: {params.get('error_description') or params['error']}"
         if not login or params.get("state") != login.get("state"):
             return "This login link is old or unknown. Press Connect MyAnimeList again."
-        tokens = self._token_request(ctx, {
-            "grant_type": "authorization_code", "code": params.get("code", ""),
-            "code_verifier": login["verifier"], "redirect_uri": login["redirect"]})
+        tokens = self._token_request(
+            ctx,
+            {
+                "grant_type": "authorization_code",
+                "code": params.get("code", ""),
+                "code_verifier": login["verifier"],
+                "redirect_uri": login["redirect"],
+            },
+        )
         s = ctx.settings
         s.pop("login", None)
         s.update(tokens)
@@ -217,8 +246,11 @@ class MalProfileSync(Plugin):
         if s.get("client_secret"):
             form["client_secret"] = s["client_secret"]
         r = ctx.http.request("POST", TOKEN_URL, data=form, retries=1).json()
-        return {"access_token": r["access_token"], "refresh_token": r["refresh_token"],
-                "expires_at": time.time() + int(r.get("expires_in", 3600))}
+        return {
+            "access_token": r["access_token"],
+            "refresh_token": r["refresh_token"],
+            "expires_at": time.time() + int(r.get("expires_in", 3600)),
+        }
 
     def _client(self, ctx):
         s = ctx.settings
@@ -226,8 +258,7 @@ class MalProfileSync(Plugin):
             raise NotConnected("MyAnimeList is not connected. Go to Settings -> Plugins.")
         if time.time() > s.get("expires_at", 0) - 86400:  # renew a day before it runs out
             try:
-                s.update(self._token_request(ctx, {"grant_type": "refresh_token",
-                                                   "refresh_token": s["refresh_token"]}))
+                s.update(self._token_request(ctx, {"grant_type": "refresh_token", "refresh_token": s["refresh_token"]}))
             except ctx.http.ProviderError as e:
                 raise NotConnected(f"MyAnimeList login expired, press Connect again ({e})") from e
             ctx.save_settings(s)
@@ -302,8 +333,9 @@ class MalProfileSync(Plugin):
     def _wanted(series, app_status):
         """What MAL should say for the app's status: Completed only when the story has ended,
         or when the owner picked Completed by hand."""
-        if app_status == "completed" and (series.publication_status == "FINISHED"
-                                          or series.reading_status == "completed"):
+        if app_status == "completed" and (
+            series.publication_status == "FINISHED" or series.reading_status == "completed"
+        ):
             return "completed"
         return "reading"
 
@@ -361,14 +393,12 @@ class MalProfileSync(Plugin):
             for item in mal.pages("/users/@me/mangalist", fields="list_status", limit=1000, nsfw="true"):
                 remote[item["node"]["id"]] = (item.get("list_status") or {}).get("status")
             pulled = pushed = 0
-            for series in ctx.db.query(Series).filter(Series.mal_id.is_not(None),
-                                                      Series.missing_since.is_(None)):
+            for series in ctx.db.query(Series).filter(Series.mal_id.is_not(None), Series.missing_since.is_(None)):
                 msg = self._reconcile(ctx, mal, series, remote.get(series.mal_id))
                 pulled += "from MyAnimeList" in msg
                 pushed += msg.startswith("Sent")
                 ctx.db.commit()  # keep what's done if MAL fails halfway
-            unmatched = ctx.db.query(Series).filter(Series.mal_id.is_(None),
-                                                    Series.missing_since.is_(None)).count()
+            unmatched = ctx.db.query(Series).filter(Series.mal_id.is_(None), Series.missing_since.is_(None)).count()
             text = f"Last sync {time.strftime('%Y-%m-%d %H:%M')}: {pulled} updated here, {pushed} sent"
             if unmatched:
                 text += f", {unmatched} series without a MyAnimeList id skipped"
@@ -385,12 +415,10 @@ class Mal:
         self.http, self.headers = ctx.http, {"Authorization": f"Bearer {token}"}
 
     def get(self, path, retries=4, **params):
-        return self.http.request("GET", API + path, retries=retries, params=params,
-                                 headers=self.headers).json()
+        return self.http.request("GET", API + path, retries=retries, params=params, headers=self.headers).json()
 
     def patch(self, path, retries=4, **form):
-        return self.http.request("PATCH", API + path, retries=retries, data=form,
-                                 headers=self.headers).json()
+        return self.http.request("PATCH", API + path, retries=retries, data=form, headers=self.headers).json()
 
     def delete(self, path, retries=1):
         self.http.request("DELETE", API + path, retries=retries, headers=self.headers)

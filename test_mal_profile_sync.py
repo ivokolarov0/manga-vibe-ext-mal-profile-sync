@@ -18,6 +18,7 @@ class FakeMal:
 
     def __init__(self):
         self.list, self.patches, self.tokens, self.deletes = {}, [], [], []
+        self.ids: dict[str, int] = {}  # the test series' ids, set by the mal fixture
 
     def __call__(self, request: httpx.Request):
         url, method = request.url, request.method
@@ -54,6 +55,14 @@ class FakeMal:
         return httpx.Response(200, json={"id": mal_id, **({"my_list_status": {"status": status}} if status else {})})
 
 
+def plugin():
+    from app.plugins import manager
+
+    p = manager.get(PID)
+    assert p is not None
+    return p
+
+
 def series(client, title):
     return next(s for s in client.get("/api/series").json()["items"] if s["title"] == title)
 
@@ -82,7 +91,7 @@ def idle():
 @pytest.fixture()
 def mal(client):
     from app.metadata import http
-    from app.plugins import Context, manager
+    from app.plugins import Context
 
     dest = TMP / "data" / "plugins" / "mal_profile_sync.py"
     shutil.copy(Path(__file__).parent / "mal_profile_sync.py", dest)
@@ -94,7 +103,7 @@ def mal(client):
 
     with SessionLocal() as db:  # already connected, nothing synced yet
         db.query(PluginField).filter_by(plugin=PID).delete()
-        Context(manager.get(PID), db).save_settings(
+        Context(plugin(), db).save_settings(
             {
                 "client_id": "cid",
                 "access_token": "a",
@@ -334,10 +343,12 @@ def test_dropdown_remove_keeps_it_off_the_list(client, mal):
 def test_dropdown_edge_cases(client, mal):
     from app.db import SessionLocal
     from app.models import Series
-    from app.plugins import Context, manager
+    from app.plugins import Context
 
     with SessionLocal() as db:  # what version 1.0 saved
-        Context(manager.get(PID), db).set_field(db.get(Series, mal.ids["h"]), "mal_status", "Plan To Read")
+        h = db.get(Series, mal.ids["h"])
+        assert h is not None
+        Context(plugin(), db).set_field(h, "mal_status", "Plan To Read")
         db.commit()
     assert choice(client.get(f"/api/series/{mal.ids['h']}").json())["value"] == "plan_to_read"
 
@@ -375,10 +386,10 @@ def test_connect_flow(client, mal):
 
 def test_expired_token_is_renewed(client, mal):
     from app.db import SessionLocal
-    from app.plugins import Context, manager
+    from app.plugins import Context
 
     with SessionLocal() as db:
-        ctx = Context(manager.get(PID), db)
+        ctx = Context(plugin(), db)
         ctx.save_settings({**ctx.settings, "expires_at": time.time() - 1})
         db.commit()
     client.patch(f"/api/series/{mal.ids['b']}", json={"reading_status": "reading"})

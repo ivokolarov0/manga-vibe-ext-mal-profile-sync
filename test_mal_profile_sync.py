@@ -1,4 +1,5 @@
 """Tests with a fake MyAnimeList. Run: python -m pytest (with MangaVibe's requirements installed)."""
+
 import shutil
 import time
 from pathlib import Path
@@ -23,16 +24,21 @@ class FakeMal:
         if url.host == "myanimelist.net" and url.path == "/v1/oauth2/token":
             form = parse_qs(request.content.decode())
             self.tokens.append(form)
-            return httpx.Response(200, json={"access_token": "new-access", "refresh_token": "new-refresh",
-                                             "expires_in": 2678400})
+            return httpx.Response(
+                200, json={"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 2678400}
+            )
         assert request.headers["authorization"].startswith("Bearer ")
         path = url.path.removeprefix("/v2")
         if path == "/users/@me":
             return httpx.Response(200, json={"name": "Ivo"})
         if path == "/users/@me/mangalist":
-            return httpx.Response(200, json={"data": [
-                {"node": {"id": i}, "list_status": {"status": s}} for i, s in self.list.items()],
-                "paging": {}})
+            return httpx.Response(
+                200,
+                json={
+                    "data": [{"node": {"id": i}, "list_status": {"status": s}} for i, s in self.list.items()],
+                    "paging": {},
+                },
+            )
         mal_id = int(path.split("/")[2])
         if method == "DELETE":
             self.deletes.append(mal_id)
@@ -55,6 +61,7 @@ def series(client, title):
 def set_series(title_id, **values):
     from app.db import SessionLocal
     from app.models import Series
+
     with SessionLocal() as db:
         s = db.get(Series, title_id)
         for k, v in values.items():
@@ -68,6 +75,7 @@ def info(client):
 
 def idle():
     from app.plugins import manager
+
     manager.wait_idle()
 
 
@@ -75,6 +83,7 @@ def idle():
 def mal(client):
     from app.metadata import http
     from app.plugins import Context, manager
+
     dest = TMP / "data" / "plugins" / "mal_profile_sync.py"
     shutil.copy(Path(__file__).parent / "mal_profile_sync.py", dest)
     client.post("/api/plugins/reload")
@@ -82,11 +91,18 @@ def mal(client):
     old, http.transport = http.transport, httpx.MockTransport(fake)
     from app.db import SessionLocal
     from app.models import PluginField
+
     with SessionLocal() as db:  # already connected, nothing synced yet
         db.query(PluginField).filter_by(plugin=PID).delete()
-        Context(manager.get(PID), db).save_settings({"client_id": "cid", "access_token": "a",
-                                                    "refresh_token": "r", "expires_at": time.time() + 9e6,
-                                                    "user": "Ivo"})
+        Context(manager.get(PID), db).save_settings(
+            {
+                "client_id": "cid",
+                "access_token": "a",
+                "refresh_token": "r",
+                "expires_at": time.time() + 9e6,
+                "user": "Ivo",
+            }
+        )
         db.commit()
     b, h = series(client, "Series B")["id"], series(client, "Hana to Akuma")["id"]
     set_series(b, mal_id=111, publication_status="FINISHED", reading_status=None)
@@ -219,7 +235,7 @@ def test_sync_all_pulls_dropped(client, mal):
 
 def test_sync_all_sends_what_mal_is_missing(client, mal):
     read_all(client, mal.ids["b"])  # pushed by the event already...
-    mal.list.clear()                # ...but say MAL lost it
+    mal.list.clear()  # ...but say MAL lost it
     mal.patches.clear()
     client.post(f"/api/plugins/{PID}/actions/sync")
     idle()
@@ -276,16 +292,20 @@ def test_dropdown_sets_mal_and_here(client, mal):
     sid = mal.ids["b"]
     s = client.get(f"/api/series/{sid}").json()
     assert choice(s)["value"] is None  # not synced yet
-    assert [v for v, _ in choice(s)["options"]] == ["reading", "completed", "on_hold", "dropped",
-                                                    "plan_to_read", ""]
+    assert [v for v, _ in choice(s)["options"]] == ["reading", "completed", "on_hold", "dropped", "plan_to_read", ""]
     for status in ("on_hold", "dropped", "plan_to_read", "completed", "reading"):
         r = pick(client, sid, status).json()
         assert r["message"].endswith("on MyAnimeList and here")
         s = client.get(f"/api/series/{sid}").json()
         assert choice(s)["value"] == status and s["reading_status"] == status
     # Completed -> Reading is allowed here: the owner picked it
-    assert mal.patches == [(111, "on_hold"), (111, "dropped"), (111, "plan_to_read"),
-                           (111, "completed"), (111, "reading")]
+    assert mal.patches == [
+        (111, "on_hold"),
+        (111, "dropped"),
+        (111, "plan_to_read"),
+        (111, "completed"),
+        (111, "reading"),
+    ]
 
 
 def test_dropdown_remove_keeps_it_off_the_list(client, mal):
@@ -315,6 +335,7 @@ def test_dropdown_edge_cases(client, mal):
     from app.db import SessionLocal
     from app.models import Series
     from app.plugins import Context, manager
+
     with SessionLocal() as db:  # what version 1.0 saved
         Context(manager.get(PID), db).set_field(db.get(Series, mal.ids["h"]), "mal_status", "Plan To Read")
         db.commit()
@@ -355,6 +376,7 @@ def test_connect_flow(client, mal):
 def test_expired_token_is_renewed(client, mal):
     from app.db import SessionLocal
     from app.plugins import Context, manager
+
     with SessionLocal() as db:
         ctx = Context(manager.get(PID), db)
         ctx.save_settings({**ctx.settings, "expires_at": time.time() - 1})
@@ -367,6 +389,7 @@ def test_expired_token_is_renewed(client, mal):
 
 def test_lists_its_permissions():
     from mal_profile_sync import MalProfileSync
+
     perms = MalProfileSync.permissions
     assert perms and all(isinstance(x, str) and x.strip() for x in perms)
     assert any("api.myanimelist.net" in x for x in perms)

@@ -1,0 +1,5 @@
+# Commits that only changed the layout of the code, which `git blame` skips: GitHub reads this file by itself;
+# locally, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once. Full hashes, one per line.
+
+# ruff format: lay out the Python as MangaVibe's ruff.toml says (ivokolarov0/manga-vibe#468)
+8cb08adffb2d0d59b139c031a36b23a9bf55bfef

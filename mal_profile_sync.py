@@ -402,7 +402,7 @@ class MalProfileSync(Plugin):
             text = f"Last sync {time.strftime('%Y-%m-%d %H:%M')}: {pulled} updated here, {pushed} sent"
             if unmatched:
                 text += f", {unmatched} series without a MyAnimeList id skipped"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - whatever went wrong is shown on the plugin's page as the last sync
             ctx.db.rollback()
             text = f"Last sync failed: {e}"
         self._save(ctx, last_sync=text)

@@ -84,7 +84,7 @@ class NotConnected(Exception):
 class MalProfileSync(Plugin):
     id = "mal-profile-sync"
     name = "MyAnimeList sync"
-    version = "1.3.0"
+    version = "1.3.1"
     description = "Sends Reading / Completed / Dropped to your MyAnimeList list and pulls them back."
     url = "https://myanimelist.net"
     repo = "ivokolarov0/manga-vibe-ext-mal-profile-sync"  # MangaVibe 1.2+ updates it from the releases

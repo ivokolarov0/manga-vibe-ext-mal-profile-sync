@@ -1,0 +1,13 @@
+{
+  "plugin": "mal-profile-sync",
+  "theme": "dark",
+  "shots": [
+    {"image": "shots/series-page.png",
+     "caption": "On a series' page: a button that syncs it with your MyAnimeList list",
+     "page": "#/series/{series:Starlight Courier}"},
+    {"image": "shots/settings.png",
+     "caption": "Settings: connect your MyAnimeList, choose when to sync, and Sync all",
+     "page": "#/settings/plugin-mal-profile-sync",
+     "highlight": [".plugin-page p.muted + template + div"]}
+  ]
+}
